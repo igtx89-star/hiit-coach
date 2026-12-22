@@ -10,7 +10,7 @@ const mins = s => { const m = s / 60; return num(m >= 10 ? Math.round(m) : m); }
 const oldName = s => s.kind === 'manual' ? (s.name === 'Other session' ? 'Anderes Training' : s.name)
   : String(s.name ?? '').replace(/^Treadmill, ([\d.]+) km\/h/, (_, v) => `Laufband, ${num(v)} km/h`).replace(/^Custom(?=:|$)/, 'Eigene Intervalle').replace(/^4 × 4 minutes/, '4 × 4 Minuten');
 
-let P = { start: 1, since: 0, goal: 3, low: false, voice: true, beep: true, warm: 300, tEasy: 5, tHard: 9, tInc: 1, ...store.get('profile', {}) };
+let P = { start: 1, since: 0, goal: 3, low: false, voice: true, rate: 1.3, beep: true, warm: 300, tEasy: 5, tHard: 9, tInc: 1, ...store.get('profile', {}) };
 let log = store.get('log', []);            // the only copy of the log: it lives on this device
 // UI state that should survive a reload: a running or unrated session included
 let S = { mode: 'coach', c: { work: 30, rest: 30, rounds: 10 }, picks: null, key: '', run: null, form: {} };
@@ -75,7 +75,7 @@ function route() {
   $('n-today').toggleAttribute('aria-current', !pr); $('n-progress').toggleAttribute('aria-current', pr);
 }
 function fillSettings() {
-  for (const k of ['start', 'goal', 'warm']) document.querySelectorAll(`[name=${k}]`).forEach(e => e.checked = +e.value === P[k]);
+  for (const k of ['start', 'goal', 'warm', 'rate']) document.querySelectorAll(`[name=${k}]`).forEach(e => e.checked = +e.value === P[k]);
   for (const k of ['tEasy', 'tHard', 'tInc']) $('t-' + k).value = P[k];
   $('p-l0').checked = !P.low; $('p-l1').checked = P.low; $('p-voice').checked = P.voice; $('p-beep').checked = P.beep;
 }
@@ -98,7 +98,7 @@ function beep(f = 880, len = .12) {
 function say(text) {
   if (!P.voice) return;
   text = text.replace(/km\/h/g, 'Kilometer pro Stunde');
-  try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text); u.lang = 'de-DE'; speechSynthesis.speak(u); } catch {}
+  try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text); u.lang = 'de-DE'; u.rate = P.rate; speechSynthesis.speak(u); } catch {}
 }
 const hush = () => { try { speechSynthesis.cancel(); } catch {} };
 async function awake(on) { try { if (on) lock = await navigator.wakeLock.request('screen'); else { await lock?.release(); lock = null; } } catch {} }
@@ -197,7 +197,7 @@ $('custom').oninput = () => { for (const [k, lo, hi] of [['work', 5, 600], ['res
 $('tread').onchange = e => { const t = e.target, v = t.valueAsNumber, k = t.id.slice(2); if (Number.isFinite(v)) setP({ [k]: Math.round(Math.max(+t.min, Math.min(+t.max, v)) * 10) / 10 }); t.value = P[k]; };
 $('custom').onchange = () => { for (const k in S.c) $('c-' + k).value = S.c[k]; };
 $('moves').onclick = e => { const i = e.target.dataset.swap; if (i == null) return; S.picks[i] = nextMove(S.picks, +i, plan.step); keep(); today(); $('moves').querySelector(`[data-swap="${i}"]`).focus(); };
-$('plan').onchange = e => { const t = e.target; if (t.type === 'checkbox') setP({ [t.id.slice(2)]: t.checked }); else if (t.name === 'low') setP({ low: !!t.value }); else if (t.name === 'start') setP({ start: +t.value, since: Date.now() }); else setP({ [t.name]: +t.value }); };
+$('plan').onchange = e => { const t = e.target; if (t.type === 'checkbox') setP({ [t.id.slice(2)]: t.checked }); else if (t.name === 'low') setP({ low: !!t.value }); else if (t.name === 'start') setP({ start: +t.value, since: Date.now() }); else setP({ [t.name]: +t.value }); if (t.name === 'rate') say('Kniehebelauf. Los!'); };
 $('log').onclick = e => { const id = e.target.dataset.del; if (!id) return; const s = log.find(x => x.id === id); e.target.blur(); del(id); toast('Einheit gelöscht', () => put(s)); };
 $('log').onchange = e => { const s = log.find(x => x.id === e.target.dataset.rpe); if (s) { put({ ...s, rpe: +e.target.value }); } };
 $('add').onsubmit = e => {
