@@ -1,10 +1,17 @@
 <!DOCTYPE html>
 <html lang="de"><head><meta charset="utf-8">
 <title>HIIT-Coach</title>
-<meta name="claude:search" content="Ein Coach und Timer für hochintensives Intervalltraining (HIIT) auf Deutsch. Er schlägt die heutige Einheit vor, führt mit großem Countdown, Sprachansagen und Pieptönen hindurch, fragt danach, wie anstrengend es war, und passt die nächste an. Mit Laufband-Intervallen samt Tempo und Steigung, Tabata, 4 x 4 und eigenen Intervallen, Trainingslog und Wochenbalken. Bahnrot und Blau wie auf einer Laufbahn.">
+<meta name="description" content="Ein Coach und Timer für hochintensives Intervalltraining (HIIT) auf Deutsch. Er schlägt die heutige Einheit vor, führt mit großem Countdown, Sprachansagen und Pieptönen hindurch, fragt danach, wie anstrengend es war, und passt die nächste an. Mit Laufband-Intervallen samt Tempo und Steigung, Tabata, 4 x 4 und eigenen Intervallen, Trainingslog und Wochenbalken.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap">
+<meta name="theme-color" content="#c23a24" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#a3301d" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/maskable-512.png">
 <style>
+@font-face{font-family:Barlow;font-weight:400;font-display:swap;src:url(fonts/barlow-latin-400-normal.woff2) format("woff2")}
+@font-face{font-family:Barlow;font-weight:600;font-display:swap;src:url(fonts/barlow-latin-600-normal.woff2) format("woff2")}
+@font-face{font-family:"Barlow Condensed";font-weight:700;font-display:swap;src:url(fonts/barlow-condensed-latin-700-normal.woff2) format("woff2")}
 :root{color-scheme:light dark;--bg:light-dark(#fff,#1b1413);--ink:light-dark(#241614,#f8efed);--soft:light-dark(#66524e,#c9b5b0);--line:light-dark(#e4d8d5,#46322e);--red:light-dark(#c23a24,#a3301d);--redtxt:light-dark(#b2321d,#ff9a85);--pale:#f0a596;--blue:light-dark(#1f57b5,#1b468f);--blue2:#a9c5f5}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
@@ -84,7 +91,7 @@ nav a{border-bottom:3px solid transparent}
   <h1 id="head">8 Runden à 20 Sekunden</h1><p id="why"></p>
   <div class="sky" id="sky" aria-hidden="true"></div>
   <div class="key"><span id="k1"></span><span id="k2"></span><span id="k3"></span></div>
-  <div class="row"><button class="main" id="go">Training starten</button><span id="total"></span></div>
+  <div class="row"><button class="main" id="go">Training starten</button><span id="total"></span><button id="install" hidden>App installieren</button></div>
   <fieldset style="margin-top:28px"><legend>Art des Trainings</legend><div class="seg" id="modes">
    <label><input type="radio" name="mode" id="m-coach" value="coach">Vorschlag vom Coach</label>
    <label><input type="radio" name="mode" id="m-treadmill" value="treadmill">Laufband</label>
@@ -148,4 +155,5 @@ nav a{border-bottom:3px solid transparent}
 </dialog>
 <script src="coach.js"></script>
 <script src="app.js"></script>
+<script src="pwa.js"></script>
 </body></html>

@@ -1,7 +1,7 @@
 {
 const $ = id => document.getElementById(id), HTML = (id, h) => { $(id).innerHTML = h; }, T = (id, t) => { if ($(id).textContent !== t) $(id).textContent = t; };
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
-const store = { get(k, d) { try { return JSON.parse(localStorage.getItem('hiit-' + k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('hiit-' + k, JSON.stringify(v)); } catch {} } };
+const store = { get(k, d) { try { return JSON.parse(localStorage.getItem('hiit-' + k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('hiit-' + k, JSON.stringify(v)); return true; } catch { return false; } } };
 const dur = s => s < 60 ? s + ' s' : s % 60 ? Math.floor(s / 60) + ' min ' + s % 60 + ' s' : s / 60 + ' min';
 const clockFmt = s => s >= 60 ? Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0') : String(s);
 const num = v => Number(v).toLocaleString('de-DE', { maximumFractionDigits: 1, useGrouping: false });
@@ -10,12 +10,11 @@ const mins = s => { const m = s / 60; return num(m >= 10 ? Math.round(m) : m); }
 const oldName = s => s.kind === 'manual' ? (s.name === 'Other session' ? 'Anderes Training' : s.name)
   : String(s.name ?? '').replace(/^Treadmill, ([\d.]+) km\/h/, (_, v) => `Laufband, ${num(v)} km/h`).replace(/^Custom(?=:|$)/, 'Eigene Intervalle').replace(/^4 × 4 minutes/, '4 × 4 Minuten');
 
-let P = { start: 1, since: 0, goal: 3, low: false, voice: true, beep: true, warm: 300, tEasy: 5, tHard: 9, tInc: 1, at: 0, ...store.get('profile', {}) };
-let log = store.get('log', []);            // cached copy of the saved log
-let pend = store.get('pend', {});          // id -> 'set' | 'del', not yet confirmed by the store
+let P = { start: 1, since: 0, goal: 3, low: false, voice: true, beep: true, warm: 300, tEasy: 5, tHard: 9, tInc: 1, ...store.get('profile', {}) };
+let log = store.get('log', []);            // the only copy of the log: it lives on this device
 // UI state that should survive a reload: a running or unrated session included
 let S = { mode: 'coach', c: { work: 30, rest: 30, rounds: 10 }, picks: null, key: '', run: null, form: {} };
-const keep = () => { store.set('ui', S); window.claude?.hot?.snapshot?.(() => ({ S })); };
+const keep = () => store.set('ui', S);
 
 /* ---------- plan ---------- */
 let plan;
@@ -82,54 +81,16 @@ function fillSettings() {
 }
 
 /* ---------- saving ---------- */
-let col = null, prof = null, synced = false, busy = false;
-const status = t => T('sync', t);
-function cache() { store.set('log', log); store.set('pend', pend); store.set('profile', P); }
-async function flush() {
-  if (!col || !synced || busy) return;
-  busy = true;
-  try {
-    for (const id of Object.keys(pend)) {
-      const op = pend[id], s = log.find(x => x.id === id), body = JSON.stringify(s);
-      if (op === 'del') await col.doc(id).delete(); else if (s) await col.doc(id).set(JSON.parse(body));
-      if (pend[id] === op && (op === 'del' || body === JSON.stringify(log.find(x => x.id === id)))) delete pend[id];
-    }
-    if (P.at > (P.saved || 0)) { const { saved, ...b } = P; await prof.set(b); P.saved = b.at; }
-    status('');
-  } catch (e) { status('Noch nicht in deinem Konto gespeichert. Die Daten bleiben in diesem Browser und werden beim nächsten Öffnen der Seite übertragen.'); busy = false; cache(); return; }
-  busy = false; cache();
-  if (Object.keys(pend).length || P.at > (P.saved || 0)) flush();
+function save() {
+  const ok = [store.set('log', log), store.set('profile', P)].every(Boolean);
+  T('sync', ok ? 'Dein Log liegt nur auf diesem Gerät. Wenn du die Browserdaten löschst, ist es weg.' : 'Speichern hat nicht geklappt. Gib Speicherplatz frei oder erlaube dem Browser, Daten dieser Seite zu speichern.');
 }
-function put(s) { log = log.filter(x => x.id !== s.id).concat(s); pend[s.id] = 'set'; cache(); render(); flush(); }
-function del(id) { log = log.filter(x => x.id !== id); pend[id] = 'del'; cache(); render(); flush(); }
-function setP(x) { P = { ...P, ...x, at: Date.now() }; cache(); render(); flush(); }
-async function connect() {
-  const off = () => status('Nur in diesem Browser gespeichert. Öffne die Seite angemeldet bei Claude, damit dein Log auf allen Geräten verfügbar ist.');
-  try {
-    if (!window.claude?.use) return off();
-    const [db, user] = await Promise.all([claude.use('db'), claude.use('user')]), id = await user?.id();
-    if (!db || !id) return off();
-    prof = db.doc(`data/users/${id}/profile`); col = db.collection(`data/users/${id}/lists/sessions`);
-    const slow = setTimeout(() => status('Dein gespeichertes Log wird noch geladen. Diese Ansicht ist vielleicht nicht aktuell.'), 1e4);
-    let a = false, b = false;
-    const err = () => { clearTimeout(slow); col = null; status('Dein gespeichertes Log ist nicht erreichbar. Neue Einheiten bleiben vorerst in diesem Browser.'); };
-    const ready = () => { if (a && b && !synced) { synced = true; clearTimeout(slow); status(''); } if (synced) flush(); };
-    prof.onSnapshot(s => {
-      const d = s.exists && s.data();
-      if (d && d.at > P.at) { P = { ...P, ...d, saved: d.at }; fillSettings(); cache(); render(); }
-      if (!s.metadata.fromCache) { a = true; ready(); }
-    }, err);
-    col.onSnapshot(q => {
-      if (q.metadata.fromCache) return;
-      const mine = log.filter(s => pend[s.id] === 'set');
-      log = q.docs.map(d => ({ ...d.data(), id: d.id })).filter(s => !pend[s.id]).concat(mine);
-      b = true; cache(); render(); ready();
-    }, err);
-  } catch { off(); }
-}
+function put(s) { log = log.filter(x => x.id !== s.id).concat(s); save(); render(); }
+function del(id) { log = log.filter(x => x.id !== id); save(); render(); }
+function setP(x) { P = { ...P, ...x }; save(); render(); }
 
 /* ---------- sound ---------- */
-let ac, tts = null, lock;
+let ac, lock;
 function beep(f = 880, len = .12) {
   if (!P.beep || !ac) return;
   try { const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime; o.frequency.value = f; g.gain.setValueAtTime(.35, t); g.gain.exponentialRampToValueAtTime(.001, t + len); o.connect(g).connect(ac.destination); o.start(t); o.stop(t + len); } catch {}
@@ -137,10 +98,9 @@ function beep(f = 880, len = .12) {
 function say(text) {
   if (!P.voice) return;
   text = text.replace(/km\/h/g, 'Kilometer pro Stunde');
-  const local = () => { try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text); u.lang = 'de-DE'; speechSynthesis.speak(u); } catch {} };
-  if (tts) tts.speak(text, { language: 'de-DE', rate: 1.15 }).catch(e => { if (['not_granted', 'rate_limited', 'unavailable', 'capability_disabled'].includes(e?.code)) { tts = null; local(); } }); else local();
+  try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text); u.lang = 'de-DE'; speechSynthesis.speak(u); } catch {}
 }
-const hush = () => { try { tts?.stop(); } catch {} try { speechSynthesis.cancel(); } catch {} };
+const hush = () => { try { speechSynthesis.cancel(); } catch {} };
 async function awake(on) { try { if (on) lock = await navigator.wakeLock.request('screen'); else { await lock?.release(); lock = null; } } catch {} }
 function unlock() { try { ac ??= new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); } catch {} }
 
@@ -218,6 +178,8 @@ $('end').onclick = finish;
 $('resume').onclick = () => { S.run.over = false; openRun(); keep(); };
 $('drop').onclick = () => { const R = S.run; closeRun(); toast('Training verworfen', () => { S.run = R; openRun(); finish(); }); };
 $('dlg').addEventListener('cancel', e => { e.preventDefault(); if (!$('play').hidden) { stop(); draw(); } });
+// Android's back gesture may close the dialog without asking: bring a running or unrated session back, paused.
+$('dlg').addEventListener('close', () => { if (!S.run) return; if (on) stop(); $('dlg').showModal(); if (!S.run.over) draw(); });
 document.addEventListener('keydown', e => { if (!$('dlg').open || $('play').hidden) return; if (e.key === ' ' && e.target.tagName !== 'BUTTON') { e.preventDefault(); $('pause').click(); } if (e.key === 'ArrowRight') $('skip').click(); if (e.key === 'ArrowLeft') $('back').click(); });
 document.addEventListener('visibilitychange', () => { if (on && !document.hidden) awake(true); });
 $('done').oninput = () => { S.form = { rpe: $('done').elements.rpe.value, hurt: $('d-hurt').checked, note: $('d-note').value }; keep(); };
@@ -247,8 +209,8 @@ $('add').onsubmit = e => {
 $('add').oninput = () => { S.add = ['a-name', 'a-date', 'a-min', 'a-rpe'].map(i => $(i).value); keep(); };
 addEventListener('hashchange', route);
 
-function start(d) {
-  const from = d?.S || store.get('ui', null); if (from) S = { ...S, ...from };
+function start() {
+  S = { ...S, ...store.get('ui', {}) };
   for (const k in S.c) $('c-' + k).value = S.c[k];
   $('m-' + S.mode).checked = true;
   if (S.add) { S.add.forEach((v, i) => $(['a-name', 'a-date', 'a-min', 'a-rpe'][i]).value = v); }
@@ -258,7 +220,7 @@ function start(d) {
     if (S.run.over) { const f = S.form; finish(); if (f.rpe) $('r-' + f.rpe).checked = true; $('d-hurt').checked = !!f.hurt; $('d-note').value = f.note || ''; }
     else { S.run.note = 'Pausiert, wo du aufgehört hast.'; draw(); }
   }
-  connect(); window.claude?.use?.('tts').then(t => { tts = t; }).catch(() => {});
+  save();
 }
-window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data ?? {});
+start();
 }
